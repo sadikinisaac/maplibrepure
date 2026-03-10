@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>420k Points — MapLibre vs Deck.gl Comparison</title>
+  <link href="https://unpkg.com/maplibre-gl@5.8.0/dist/maplibre-gl.css" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body, html {
+      margin: 0; padding: 0; height: 100%;
+      font-family: 'Courier New', monospace;
+      background: #080810;
+      color: #fff;
+      overflow: hidden;
+    }
+
+    /* ── Top bar ── */
+    #topbar {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 48px;
+      background: rgba(8,8,16,0.95);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      z-index: 500;
+    }
+    #topbar .title {
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.7);
+    }
+    #topbar .title span { color: #fff; font-weight: bold; }
+    #topbar .count-badge {
+      font-size: 12px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      padding: 4px 12px;
+      border-radius: 20px;
+      color: rgba(255,255,255,0.5);
+      letter-spacing: 0.05em;
+    }
+    #topbar .count-badge strong { color: #fff; }
+
+    /* ── Split layout ── */
+    #split {
+      position: absolute;
+      top: 48px; left: 0; right: 0; bottom: 0;
+      display: flex;
+    }
+    .pane {
+      flex: 1;
+      position: relative;
+    }
+    .pane + .pane {
+      border-left: 2px solid rgba(255,255,255,0.1);
+    }
+    .map-container {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ── Pane labels ── */
+    .pane-label {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      text-align: center;
+      pointer-events: none;
+    }
+    .pane-label .method {
+      font-size: 13px;
+      font-weight: bold;
+      letter-spacing: 0.08em;
+      padding: 5px 14px 4px;
+      border-radius: 3px;
+    }
+    .pane-label .method.green {
+      background: rgba(0,200,100,0.12);
+      border: 1px solid rgba(0,200,100,0.35);
+      color: #00c864;
+    }
+    .pane-label .method.blue {
+      background: rgba(80,140,255,0.12);
+      border: 1px solid rgba(80,140,255,0.35);
+      color: #5080ff;
+    }
+    .pane-label .sub {
+      font-size: 10px;
+      color: rgba(255,255,255,0.35);
+      margin-top: 3px;
+      letter-spacing: 0.08em;
+    }
+
+    /* ── Stats overlay ── */
+    .stats {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .stat-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(8,8,16,0.85);
+      border-radius: 3px;
+      padding: 5px 10px;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      backdrop-filter: blur(6px);
+    }
+    .stat-key { color: rgba(255,255,255,0.35); min-width: 80px; }
+    .stat-val { font-weight: bold; }
+    .stat-val.green { color: #00c864; }
+    .stat-val.blue  { color: #5080ff; }
+
+    /* ── Loading overlay ── */
+    .loading-cover {
+      position: absolute;
+      inset: 0;
+      background: rgba(8,8,16,0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      gap: 12px;
+      transition: opacity 0.5s;
+    }
+    .loading-cover.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 28px; height: 28px;
+      border: 2px solid rgba(255,255,255,0.1);
+      border-radius: 50%;
+      animation: spin 0.9s linear infinite;
+    }
+    .spinner.green { border-top-color: #00c864; }
+    .spinner.blue  { border-top-color: #5080ff; }
+    .loading-text {
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      color: rgba(255,255,255,0.4);
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Centre divider line label ── */
+    #divider-label {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 500;
+      background: rgba(8,8,16,0.9);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 20px;
+      padding: 5px 14px;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      color: rgba(255,255,255,0.35);
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top bar -->
+  <div id="topbar">
+    <div class="title"><span>420,167</span> Points — Renderer Comparison</div>
+    <div class="count-badge">London · lon/lat CSV · <strong>WebGL</strong></div>
+  </div>
+
+  <!-- Split maps -->
+  <div id="split">
+
+    <!-- LEFT: MapLibre Pure -->
+    <div class="pane" id="pane-left">
+      <div class="map-container" id="map-left"></div>
+
+      <div class="pane-label">
+        <div class="method green">MapLibre GL JS</div>
+        <div class="sub">WebGL · GeoJSON circle layer</div>
+      </div>
+
+      <div class="stats" id="stats-left">
+        <div class="stat-row">
+          <span class="stat-key">Parse</span>
+          <span class="stat-val green" id="left-parse">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Render</span>
+          <span class="stat-val green" id="left-render">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Limit</span>
+          <span class="stat-val green">~200k pts</span>
+        </div>
+      </div>
+
+      <div class="loading-cover" id="cover-left">
+        <div class="spinner green"></div>
+        <div class="loading-text" id="left-status">Loading CSV…</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: MapLibre + Deck.gl -->
+    <div class="pane" id="pane-right">
+      <div class="map-container" id="map-right"></div>
+
+      <div class="pane-label">
+        <div class="method blue">MapLibre + Deck.gl</div>
+        <div class="sub">GPU instancing · ScatterplotLayer</div>
+      </div>
+
+      <div class="stats" id="stats-right">
+        <div class="stat-row">
+          <span class="stat-key">Parse</span>
+          <span class="stat-val blue" id="right-parse">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Render</span>
+          <span class="stat-val blue" id="right-render">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Limit</span>
+          <span class="stat-val blue">1M+ pts</span>
+        </div>
+      </div>
+
+      <div class="loading-cover" id="cover-right">
+        <div class="spinner blue"></div>
+        <div class="loading-text" id="right-status">Waiting…</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Centre divider label -->
+  <div id="divider-label">vs</div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.8.0/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/deck.gl@8.9.33/dist.min.js"></script>
+  <script>
+    // ── Shared config ──
+    const CENTER = [-0.198, 51.505];
+    const ZOOM   = 11;
+
+    // ── Sync both maps on move ──
+    let syncing = false;
+    function syncMaps(source, target) {
+      source.on('move', () => {
+        if (syncing) return;
+        syncing = true;
+        target.jumpTo({
+          center: source.getCenter(),
+          zoom:   source.getZoom(),
+          bearing: source.getBearing(),
+          pitch:   source.getPitch()
+        });
+        syncing = false;
+      });
+    }
+
+    // ── Init maps ──
+    const mapLeft = new maplibregl.Map({
+      container: "map-left",
+      style: "https://demotiles.maplibre.org/style.json",
+      center: CENTER, zoom: ZOOM
+    });
+    const mapRight = new maplibregl.Map({
+      container: "map-right",
+      style: "https://demotiles.maplibre.org/style.json",
+      center: CENTER, zoom: ZOOM
+    });
+
+    mapLeft.addControl(new maplibregl.NavigationControl(),  'bottom-right');
+    mapRight.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+
+    syncMaps(mapLeft,  mapRight);
+    syncMaps(mapRight, mapLeft);
+
+    // ── Fetch CSV once, share data ──
+    let sharedData = null;
+
+    async function fetchData() {
+      const t0   = performance.now();
+      const text = await fetch("points.csv").then(r => r.text());
+      const lines = text.trim().split("\n");
+
+      const features = [];
+      const deckData  = [];
+
+      lines.forEach(line => {
+        const [lon, lat] = line.split(",").map(Number);
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [lon, lat] },
+          properties: {}
+        });
+        deckData.push({ position: [lon, lat] });
+      });
+
+      const parseMs = (performance.now() - t0).toFixed(0);
+      return { features, deckData, parseMs, count: lines.length };
+    }
+
+    // ── Left map: MapLibre GeoJSON ──
+    async function initLeft(data) {
+      const coverEl  = document.getElementById('cover-left');
+      const parseEl  = document.getElementById('left-parse');
+      const renderEl = document.getElementById('left-render');
+      const statusEl = document.getElementById('left-status');
+
+      parseEl.textContent = data.parseMs + ' ms';
+      statusEl.textContent = 'Uploading to GPU…';
+
+      const t1 = performance.now();
+
+      mapLeft.addSource("pts", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: data.features }
+      });
+
+      mapLeft.addLayer({
+        id: "pts-layer",
+        type: "circle",
+        source: "pts",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 1.5, 15, 4],
+          "circle-color": "rgba(0, 200, 100, 0.75)"
+        }
+      });
+
+      mapLeft.once('idle', () => {
+        renderEl.textContent = (performance.now() - t1).toFixed(0) + ' ms';
+        coverEl.classList.add('hidden');
+        setTimeout(() => coverEl.remove(), 600);
+      });
+    }
+
+    // ── Right map: MapLibre + Deck.gl ──
+    async function initRight(data) {
+      const coverEl  = document.getElementById('cover-right');
+      const parseEl  = document.getElementById('right-parse');
+      const renderEl = document.getElementById('right-render');
+      const statusEl = document.getElementById('right-status');
+
+      parseEl.textContent = data.parseMs + ' ms';
+      statusEl.textContent = 'Uploading to GPU…';
+
+      const t1 = performance.now();
+
+      const scatterLayer = new deck.ScatterplotLayer({
+        id: 'pts',
+        data: data.deckData,
+        getPosition: d => d.position,
+        getFillColor: [80, 140, 255, 180],
+        getRadius: 12,
+        radiusMinPixels: 1,
+        radiusMaxPixels: 6,
+        pickable: false
+      });
+
+      const overlay = new deck.MapboxOverlay({
+        layers: [scatterLayer],
+        onAfterRender: () => {
+          if (renderEl.textContent === '—') {
+            renderEl.textContent = (performance.now() - t1).toFixed(0) + ' ms';
+            coverEl.classList.add('hidden');
+            setTimeout(() => coverEl.remove(), 600);
+          }
+        }
+      });
+
+      mapRight.addControl(overlay);
+    }
+
+    // ── Bootstrap ──
+    let leftReady = false, rightReady = false;
+
+    mapLeft.on('load',  () => { leftReady  = true; tryInit(); });
+    mapRight.on('load', () => { rightReady = true; tryInit(); });
+
+    const dataPromise = fetchData();
+
+    async function tryInit() {
+      if (!leftReady || !rightReady) return;
+      const data = await dataPromise;
+
+      // Update top bar
+      document.querySelector('.count-badge').innerHTML =
+        `London · <strong>${data.count.toLocaleString()} points</strong> · WebGL`;
+
+      initLeft(data);
+      initRight(data);
+    }
+  </script>
+</body>
+</html>
